@@ -285,6 +285,7 @@ function weatherCard(data, place) {
   star.type = "button";
   const isFavorite = favorites.some((item) => item.slug === place.slug);
   star.textContent = isFavorite ? "★" : "☆";
+  star.setAttribute("aria-pressed", isFavorite);
   star.addEventListener("click", () => {
     console.log("Нажали звёздочку:", place);
     console.log("Избранное:", favorites);
@@ -297,7 +298,10 @@ function weatherCard(data, place) {
     }
 
     saveFavorites(favorites);
-    star.textContent = favorites.some((item) => item.slug === place.slug) ? "★" : "☆";
+    const active = favorites.some((item) => item.slug === place.slug);
+
+    star.textContent = active ? "★" : "☆";
+    star.setAttribute("aria-pressed", active);
   });
 
   const temp = Math.round(now.temperature_2m);
