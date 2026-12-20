@@ -66,6 +66,24 @@ function el(tag, className, text) {
 
   return node;
 }
+// ===== Нет интернета: полоса над экраном =====
+const OFFLINE_TEXT = "Нет интернета — новые данные не загрузятся";
+
+const offline = el("p", "offline", OFFLINE_TEXT);
+offline.hidden = navigator.onLine;
+
+document.body.prepend(offline);
+
+window.addEventListener("offline", () => {
+  offline.hidden = false;
+  console.log("сеть: нет");
+});
+
+window.addEventListener("online", () => {
+  offline.hidden = true;
+  console.log("сеть: есть");
+  router();
+});
 
 function show(title, ...nodes) {
   view.innerHTML = "";
@@ -124,6 +142,23 @@ function showAbout() {
   show("О проекте", message("Ауа райы — учебное SPA урока 52. Данные о погоде — Open-Meteo.com."));
 }
 
+function showFavorites() {
+  const top = tabs("#/favorites");
+
+  if (favorites.length === 0) {
+    show("Избранное", top, message("Пока нет избранных городов"));
+    return;
+  }
+
+  const list = favorites.map((city) => {
+    const link = el("a", "city-link", city.name);
+    link.href = `#/city/${city.slug}`;
+    return link;
+  });
+
+  show("Избранное", top, ...list);
+}
+
 function showNotFound() {
   show("Страница не найдена", message("Такого адреса нет.", "error"));
 }
@@ -132,6 +167,7 @@ function showNotFound() {
 const ROUTES = {
   home: showHome,
   about: showAbout,
+  favorites: showFavorites,
 };
 
 function router() {
@@ -171,6 +207,7 @@ ROUTES.cities = showCities;
 // ===== Кэш запросов на 10 минут =====
 const cache = new Map();
 const CACHE_TIME = 10 * 60 * 1000;
+const TIMEOUT = 5000;
 
 async function getJson(url) {
   const saved = cache.get(url);
@@ -182,7 +219,22 @@ async function getJson(url) {
   }
 
   // Если данных нет или они устарели — загружаем
-  const response = await fetch(url);
+  let response;
+  let timer;
+
+  try {
+    const controller = new AbortController();
+    timer = setTimeout(() => controller.abort(), TIMEOUT);
+
+    response = await fetch(url, { signal: controller.signal });
+  } catch (error) {
+    if (error.name === "AbortError") {
+      throw new Error(`Сервер не ответил за ${TIMEOUT / 1000} секунд`);
+    }
+    throw new Error("Нет связи с сервером — проверьте интернет");
+  } finally {
+    clearTimeout(timer);
+  }
 
   if (!response.ok) {
     throw new Error(`сервер ответил ${response.status}`);
@@ -225,14 +277,33 @@ async function getWeather(city) {
 }
 
 // ===== Карточка текущей погоды =====
-function weatherCard(data) {
+function weatherCard(data, place) {
   const now = data.current;
   const units = data.current_units;
   const card = el("div", "weather");
+  const star = el("button", "favorite", "☆");
+  star.type = "button";
+  const isFavorite = favorites.some((item) => item.slug === place.slug);
+  star.textContent = isFavorite ? "★" : "☆";
+  star.addEventListener("click", () => {
+    console.log("Нажали звёздочку:", place);
+    console.log("Избранное:", favorites);
+    const index = favorites.findIndex((item) => item.slug === place.slug);
+
+    if (index === -1) {
+      favorites.push(place);
+    } else {
+      favorites.splice(index, 1);
+    }
+
+    saveFavorites(favorites);
+    star.textContent = favorites.some((item) => item.slug === place.slug) ? "★" : "☆";
+  });
 
   const temp = Math.round(now.temperature_2m);
 
   card.append(
+    star,
     el("p", "temp", `${temp}${units.temperature_2m}`),
     el("p", "sky", describe(now.weather_code)),
     el("p", "meta", `Ветер ${now.wind_speed_10m} ${units.wind_speed_10m}`),
@@ -264,7 +335,7 @@ async function showCity(slug) {
       return;
     }
 
-    show(city.name, top, weatherCard(data));
+    show(city.name, top, weatherCard(data, city));
 
     console.log(`${city.name}: ${data.current.temperature_2m}°C`);
   } catch (error) {
@@ -536,7 +607,7 @@ async function showPlace(lat, lon, name) {
       return;
     }
 
-    show(place.name, top, weatherCard(data));
+    show(place.name, top, weatherCard(data, place));
 
     console.log(`${place.name}: ${data.current.temperature_2m}°C`);
   } catch (error) {
@@ -869,6 +940,25 @@ function showPlaceTab(lat, lon, name, view) {
 }
 
 ROUTES.place = showPlaceTab;
+
+// ===== Избранное: массив в localStorage =====
+const FAV_KEY = "favorites";
+
+function loadFavorites() {
+  try {
+    const list = JSON.parse(localStorage.getItem(FAV_KEY));
+    return Array.isArray(list) ? list : [];
+  } catch (error) {
+    return [];
+  }
+}
+
+function saveFavorites(list) {
+  localStorage.setItem(FAV_KEY, JSON.stringify(list));
+  console.log(`в избранном: ${list.length}`);
+}
+
+let favorites = loadFavorites();
 
 // ===== Запуск приложения =====
 router();
