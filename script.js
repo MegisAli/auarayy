@@ -1,12 +1,10 @@
 console.log("script.js подключен");
 
 // ===== Настройки =====
-// DEMO = true — запасной режим без интернета: ответы из папки demo
 const DEMO = false;
 const API = "https://api.open-meteo.com/v1/forecast";
 
 // ===== Данные: города Казахстана =====
-// slug — короткое имя для адреса: #/city/almaty
 const CITIES = [
   { slug: "almaty", name: "Алматы", lat: 43.25, lon: 76.92 },
   { slug: "astana", name: "Астана", lat: 51.17, lon: 71.43 },
@@ -18,7 +16,7 @@ const CITIES = [
   { slug: "turkestan", name: "Туркестан", lat: 43.3, lon: 68.25 },
 ];
 
-// ===== Коды погоды WMO → описание и значок =====
+// ===== Коды погоды WMO =====
 const WEATHER = {
   0: ["Ясно", "☀️"],
   1: ["Почти ясно", "🌤️"],
@@ -69,7 +67,6 @@ function el(tag, className, text) {
   return node;
 }
 
-// show('Заголовок', узел1, узел2…) — заменить экран целиком
 function show(title, ...nodes) {
   view.innerHTML = "";
   view.append(el("h2", "view-title", title), ...nodes);
@@ -79,20 +76,12 @@ function message(text, kind) {
   return el("p", `message ${kind || ""}`, text);
 }
 
-function showNotFound() {
-  show("Страница не найдена", message("Такого маршрута нет", "error"));
-}
-
-// Кнопка «Повторить»
 function retryButton() {
   const btn = el("button", "btn", "Повторить");
-
   btn.addEventListener("click", () => router());
-
   return btn;
 }
 
-// Подсветить пункт меню
 function setActive(page) {
   let current = page;
 
@@ -100,15 +89,16 @@ function setActive(page) {
     current = "cities";
   }
 
-  if (!nav) return;
+  if (page === "place") {
+    current = "search";
+  }
 
   for (const a of nav.querySelectorAll("a")) {
     a.classList.toggle("is-active", a.dataset.page === current);
   }
 }
 
-// ===== Маршрут из адреса =====
-// #/city/almaty → { page: "city", param: "almaty" }
+// ===== Маршрут =====
 function parseHash() {
   const hash = location.hash.slice(2);
   const parts = hash.split("/");
@@ -120,15 +110,28 @@ function parseHash() {
   };
 }
 
-// ===== Экраны и роутер =====
-const ROUTES = {
-  home: () => {
-    view.textContent = "Главная";
-  },
+window.addEventListener("hashchange", () => {
+  const route = parseHash();
+  console.log(`адрес: ${location.hash}, экран: ${route.page}`);
+});
 
-  about: () => {
-    view.textContent = "О нас";
-  },
+// ===== Экраны =====
+function showHome() {
+  show("Погода сейчас", message("Скоро здесь будет погода в Алматы"));
+}
+
+function showAbout() {
+  show("О проекте", message("Ауа райы — учебное SPA урока 52. Данные о погоде — Open-Meteo.com."));
+}
+
+function showNotFound() {
+  show("Страница не найдена", message("Такого адреса нет.", "error"));
+}
+
+// ===== Роутер =====
+const ROUTES = {
+  home: showHome,
+  about: showAbout,
 };
 
 function router() {
@@ -144,12 +147,7 @@ function router() {
   setActive(route.page);
 }
 
-// Отслеживаем изменение адреса
-window.addEventListener("hashchange", () => {
-  const route = parseHash();
-
-  console.log(`адрес: ${location.hash}, экран: ${route.page}`);
-});
+window.addEventListener("hashchange", router);
 
 // ===== Список городов =====
 function showCities() {
@@ -170,6 +168,37 @@ function showCities() {
 ROUTES.cities = showCities;
 
 // ===== Запрос к Open-Meteo =====
+// ===== Кэш запросов на 10 минут =====
+const cache = new Map();
+const CACHE_TIME = 10 * 60 * 1000;
+
+async function getJson(url) {
+  const saved = cache.get(url);
+
+  // Проверяем, есть ли свежие данные
+  if (saved && Date.now() - saved.time < CACHE_TIME) {
+    console.log("Из кэша:", url);
+    return saved.data;
+  }
+
+  // Если данных нет или они устарели — загружаем
+  const response = await fetch(url);
+
+  if (!response.ok) {
+    throw new Error(`сервер ответил ${response.status}`);
+  }
+
+  const data = await response.json();
+
+  // Сохраняем данные на 10 минут
+  cache.set(url, {
+    data: data,
+    time: Date.now(),
+  });
+
+  return data;
+}
+
 const FIELDS = ["temperature_2m", "relative_humidity_2m", "weather_code", "wind_speed_10m"];
 
 function buildUrl(city) {
@@ -180,7 +209,7 @@ function buildUrl(city) {
     timezone: "auto",
   });
 
-  return `${API}?${params.toString()}`;
+  return `${API}?${params}`;
 }
 
 async function getWeather(city) {
@@ -192,34 +221,30 @@ async function getWeather(city) {
 
   console.log(`запрос: ${url}`);
 
-  const response = await fetch(url);
-
-  if (!response.ok) {
-    throw new Error(`сервер ответил ${response.status}`);
-  }
-
-  return response.json();
+  return getJson(url);
 }
 
-// ===== Карточка погоды =====
+// ===== Карточка текущей погоды =====
 function weatherCard(data) {
-  const current = data.current;
+  const now = data.current;
+  const units = data.current_units;
+  const card = el("div", "weather");
 
-  const card = el("div", "weather-card");
+  const temp = Math.round(now.temperature_2m);
 
   card.append(
-    el("p", "temperature", `🌡️ Температура: ${current.temperature_2m} °C`),
-    el("p", "humidity", `💧 Влажность: ${current.relative_humidity_2m}%`),
-    el("p", "weather", describe(current.weather_code)),
-    el("p", "wind", `💨 Ветер: ${current.wind_speed_10m} км/ч`),
+    el("p", "temp", `${temp}${units.temperature_2m}`),
+    el("p", "sky", describe(now.weather_code)),
+    el("p", "meta", `Ветер ${now.wind_speed_10m} ${units.wind_speed_10m}`),
+    el("p", "meta", `Влажность ${now.relative_humidity_2m}%`),
+    el("p", "time", `Обновлено: ${now.time.replace("T", " ")}`),
   );
 
   return card;
 }
 
-// ===== Страница отдельного города =====
+// ===== Экран города =====
 async function showCity(slug) {
-  // Ищем город по его slug
   const city = CITIES.find((c) => c.slug === slug);
 
   if (city === undefined) {
@@ -227,38 +252,38 @@ async function showCity(slug) {
     return;
   }
 
-  // Запоминаем адрес, с которого начали загрузку
   const myHash = location.hash;
+  const top = tabs(`#/city/${slug}`, "now");
 
-  show(city.name, message("Загружаем погоду…", "loading"));
+  show(city.name, top, message("Загружаем погоду…", "loading"));
 
   try {
     const data = await getWeather(city);
 
-    // Проверяем, не перешёл ли пользователь на другую страницу
     if (location.hash !== myHash) {
       return;
     }
 
-    show(city.name, weatherCard(data));
+    show(city.name, top, weatherCard(data));
+
+    console.log(`${city.name}: ${data.current.temperature_2m}°C`);
   } catch (error) {
     if (location.hash !== myHash) {
       return;
     }
 
-    const text = `Не удалось загрузить погоду: ${error.message}`;
-
-    show(city.name, message(text, "error"), retryButton());
+    show(
+      city.name,
+      top,
+      message(`Не удалось загрузить погоду: ${error.message}`, "error"),
+      retryButton(),
+    );
   }
 }
-
-// Регистрируем маршрут
-ROUTES.city = showCity;
 
 // ===== Главная: последний открытый город =====
 window.addEventListener("hashchange", () => {
   const route = parseHash();
-
   const known = CITIES.some((c) => c.slug === route.param);
 
   if (route.page === "city" && known) {
@@ -270,17 +295,63 @@ function showLastCity() {
   const slug = localStorage.getItem("lastCity") || "almaty";
 
   console.log(`главная: ${slug}`);
-
   showCity(slug);
 }
 
 ROUTES.home = showLastCity;
 
-// ===== Поиск: форма → адрес #/search/запрос =====
+// ===== Сравнение всех городов =====
+async function showCompare() {
+  const myHash = location.hash;
+
+  show("Сравнить города", message("Загружаем 8 городов…", "loading"));
+
+  try {
+    const all = await Promise.all(CITIES.map((c) => getWeather(c)));
+
+    if (location.hash !== myHash) {
+      return;
+    }
+
+    const rows = CITIES.map((c, i) => ({
+      city: c,
+      now: all[i].current,
+    }));
+
+    rows.sort((a, b) => b.now.temperature_2m - a.now.temperature_2m);
+
+    const table = el("table", "compare");
+
+    for (const r of rows) {
+      const tr = el("tr");
+
+      tr.append(
+        el("td", "", r.city.name),
+        el("td", "num", `${Math.round(r.now.temperature_2m)}°C`),
+        el("td", "", describe(r.now.weather_code)),
+      );
+
+      table.append(tr);
+    }
+
+    show("Сравнить города", table);
+
+    console.log(`теплее всего: ${rows[0].city.name}`);
+  } catch (error) {
+    if (location.hash !== myHash) {
+      return;
+    }
+
+    show("Сравнить города", message(`Не удалось: ${error.message}`, "error"), retryButton());
+  }
+}
+
+ROUTES.compare = showCompare;
+
+// ===== Поиск: форма =====
 function searchForm(value) {
   const form = el("form", "search");
   const input = el("input", "search-input");
-  const hints = el("ul", "hints");
 
   input.name = "q";
   input.placeholder = "Город, например Париж";
@@ -288,11 +359,10 @@ function searchForm(value) {
   input.value = value;
 
   const btn = el("button", "btn", "Найти");
-  btn.type = "submit";
+  const hints = el("ul", "hints");
 
   form.append(input, btn, hints);
 
-  // Подсказки при вводе
   input.addEventListener("input", () => {
     clearTimeout(hintTimer);
 
@@ -303,9 +373,7 @@ function searchForm(value) {
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-
     clearTimeout(hintTimer);
-    hints.innerHTML = "";
 
     const query = input.value.trim();
 
@@ -317,57 +385,9 @@ function searchForm(value) {
   return form;
 }
 
-// ===== Поиск места =====
-const GEO_API = "https://geocoding-api.open-meteo.com/v1/search";
-
-async function searchPlaces(name) {
-  const params = new URLSearchParams({
-    name: name,
-    count: 5,
-    language: "ru",
-    format: "json",
-  });
-
-  let url = `${GEO_API}?${params.toString()}`;
-
-  if (DEMO) {
-    url = "demo/search.json";
-  }
-
-  console.log(`запрос: ${url}`);
-
-  const response = await fetch(url);
-
-  if (!response.ok) {
-    throw new Error(`сервер ответил ${response.status}`);
-  }
-
-  const data = await response.json();
-
-  if (DEMO) {
-    return data[name.toLowerCase()] || {};
-  }
-
-  return data;
-}
-
-// ===== Сортировка мест по населению =====
-function sortByPopulation(places) {
-  places.sort((a, b) => (b.population ?? 0) - (a.population ?? 0));
-
-  for (const p of places) {
-    const people = p.population?.toLocaleString("ru-RU") ?? "нет данных";
-
-    p.admin1 = `${p.admin1 ?? "регион не указан"} · население ${people}`;
-  }
-
-  console.log(`порядок: ${places.map((p) => p.country).join(", ")}`);
-}
-
 // ===== Ссылка на найденное место =====
 function placeLink(p) {
   const text = `${p.name}, ${p.country ?? "страна не указана"}`;
-
   const link = el("a", "city-link", text);
   const name = encodeURIComponent(p.name);
 
@@ -378,9 +398,9 @@ function placeLink(p) {
   return link;
 }
 
-// ===== Поиск места =====
+// ===== Экран поиска =====
 async function showSearch(text) {
-  const query = decodeURIComponent(text || "").trim();
+  const query = decodeURIComponent(text || "");
   const form = searchForm(query);
 
   if (query === "") {
@@ -410,27 +430,26 @@ async function showSearch(text) {
 
     console.log(`найдено: ${places.length}`);
 
-    console.log(`найдено: ${places.length}`);
-
     if (places.length === 0) {
       show("Поиск места", form, message(`По запросу «${query}» ничего не найдено.`));
-    } else {
-      const list = el("ul", "city-list");
-      const links = [];
-
-      for (const p of places) {
-        const item = el("li");
-        const link = placeLink(p);
-
-        links.push(link);
-
-        item.append(link);
-        list.append(item);
-      }
-
-      show("Поиск места", form, list);
-      await addTemps(places, links);
+      return;
     }
+
+    const list = el("ul", "city-list");
+    const links = [];
+
+    for (const p of places) {
+      const li = el("li");
+      const link = placeLink(p);
+
+      links.push(link);
+      li.append(link);
+      list.append(li);
+    }
+
+    show("Поиск места", form, list);
+
+    await addTemps(places, links);
   } catch (error) {
     if (location.hash !== myHash) {
       return;
@@ -447,7 +466,48 @@ async function showSearch(text) {
 
 ROUTES.search = showSearch;
 
-// ===== Экран места: #/place/широта/долгота/имя =====
+// ===== Geocoding API =====
+const GEO_API = "https://geocoding-api.open-meteo.com/v1/search";
+
+async function searchPlaces(name) {
+  const params = new URLSearchParams({
+    name: name,
+    count: 5,
+    language: "ru",
+    format: "json",
+  });
+
+  let url = `${GEO_API}?${params}`;
+
+  if (DEMO) {
+    url = "demo/search.json";
+  }
+
+  console.log(`запрос: ${url}`);
+
+  const data = await getJson(url);
+
+  if (DEMO) {
+    return data[name.toLowerCase()] || {};
+  }
+
+  return data;
+}
+
+// ===== Сортировка найденных мест по населению =====
+function sortByPopulation(places) {
+  places.sort((a, b) => (b.population ?? 0) - (a.population ?? 0));
+
+  for (const p of places) {
+    const people = p.population?.toLocaleString("ru-RU") ?? "нет данных";
+
+    p.admin1 = `${p.admin1 ?? "регион не указан"} · население ${people}`;
+  }
+
+  console.log(`порядок: ${places.map((p) => p.country).join(", ")}`);
+}
+
+// ===== Экран найденного места =====
 async function showPlace(lat, lon, name) {
   const place = {
     slug: "place",
@@ -463,7 +523,11 @@ async function showPlace(lat, lon, name) {
 
   const myHash = location.hash;
 
-  show(place.name, message("Загружаем погоду…", "loading"));
+  // Добавляем вкладки
+  const base = `#/place/${lat}/${lon}/${encodeURIComponent(place.name)}`;
+  const top = tabs(base, "now");
+
+  show(place.name, top, message("Загружаем погоду…", "loading"));
 
   try {
     const data = await getWeather(place);
@@ -472,15 +536,20 @@ async function showPlace(lat, lon, name) {
       return;
     }
 
-    show(place.name, weatherCard(data));
+    show(place.name, top, weatherCard(data));
+
+    console.log(`${place.name}: ${data.current.temperature_2m}°C`);
   } catch (error) {
     if (location.hash !== myHash) {
       return;
     }
 
-    const text = `Не удалось загрузить погоду: ${error.message}`;
-
-    show(place.name, message(text, "error"), retryButton());
+    show(
+      place.name,
+      top,
+      message(`Не удалось загрузить погоду: ${error.message}`, "error"),
+      retryButton(),
+    );
   }
 }
 
@@ -494,7 +563,7 @@ async function showHints(input, box) {
 
   box.innerHTML = "";
 
-  if (query.length < 2) {
+  if (query.length < 3) {
     return;
   }
 
@@ -507,32 +576,18 @@ async function showHints(input, box) {
       return;
     }
 
-    // Показываем первые 3 результата
-    (data.results ?? []).slice(0, 3).forEach((p) => {
-      const item = el("li");
+    for (const p of (data.results ?? []).slice(0, 3)) {
+      const li = el("li");
 
-      item.append(placeLink(p));
-      box.append(item);
-    });
+      li.append(placeLink(p));
+      box.append(li);
+    }
   } catch (error) {
     console.log(`подсказки не загрузились: ${error.message}`);
   }
 }
 
-// ===== Сортировка мест по населению =====
-function sortByPopulation(places) {
-  places.sort((a, b) => (b.population ?? 0) - (a.population ?? 0));
-
-  for (const p of places) {
-    const people = p.population?.toLocaleString("ru-RU") ?? "нет данных";
-
-    p.admin1 = `${p.admin1 ?? "регион не указан"} · население ${people}`;
-  }
-
-  console.log(`порядок: ${places.map((p) => p.country).join(", ")}`);
-}
-
-// ===== Дополнительные функции для температур =====
+// ===== Погода в найденных местах =====
 function placeCity(p) {
   return {
     slug: "place",
@@ -545,9 +600,7 @@ function placeCity(p) {
 async function addTemps(places, links) {
   const myHash = location.hash;
 
-  // Получаем прогнозы для всех найденных мест
   const requests = places.map((p) => getWeather(placeCity(p)));
-
   const all = await Promise.all(requests);
 
   if (location.hash !== myHash) {
@@ -556,23 +609,266 @@ async function addTemps(places, links) {
 
   const temps = all.map((d) => Math.round(d.current.temperature_2m));
 
-  console.log("Температуры:", temps);
-  console.log("Ссылки:", links);
-
   links.forEach((link, i) => {
-    const span = el("span", "place-temp", `${temps[i]}°C`);
-
-    link.prepend(span);
+    link.prepend(el("span", "place-temp", `${temps[i]}°C`));
   });
 
   console.log(`температуры: ${temps.join(", ")}`);
 }
 
+// ===== Прогноз на 7 дней =====
+const DAILY = [
+  "weather_code",
+  "temperature_2m_max",
+  "temperature_2m_min",
+  "precipitation_probability_max",
+];
+
+function buildForecastUrl(city) {
+  const params = new URLSearchParams({
+    latitude: city.lat,
+    longitude: city.lon,
+    daily: DAILY.join(","),
+    forecast_days: 7,
+    timezone: "auto",
+  });
+
+  return `${API}?${params}`;
+}
+
+async function getForecast(city) {
+  let url = buildForecastUrl(city);
+
+  if (DEMO) {
+    url = `demo/week-${city.slug}.json`;
+  }
+
+  console.log(`прогноз: ${url}`);
+
+  return getJson(url);
+}
+
+// ===== Преобразование прогноза =====
+function toDays(data) {
+  const d = data.daily;
+
+  return d.time.map((date, i) => ({
+    date: date,
+    code: d.weather_code[i],
+    max: d.temperature_2m_max[i],
+    min: d.temperature_2m_min[i],
+    rain: d.precipitation_probability_max[i],
+  }));
+}
+
+// ===== Название дня =====
+function dayName(date, i) {
+  if (i === 0) {
+    return "Сегодня";
+  }
+
+  const d = new Date(`${date}T00:00:00`);
+
+  return d.toLocaleDateString("ru-RU", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  });
+}
+
+// ===== Одна строка прогноза =====
+function dayRow(day, i, low, high) {
+  const row = el("li", "day");
+  const bar = el("span", "bar");
+  const fill = el("span", "bar-fill");
+
+  const span = high - low || 1;
+
+  fill.style.left = `${((day.min - low) / span) * 100}%`;
+  fill.style.width = `${((day.max - day.min) / span) * 100}%`;
+
+  bar.append(fill);
+
+  row.append(
+    el("span", "day-name", dayName(day.date, i)),
+    el("span", "day-sky", describe(day.code)),
+    el("span", "day-min", `${Math.round(day.min)}°`),
+    bar,
+    el("span", "day-max", `${Math.round(day.max)}°`),
+  );
+
+  return row;
+}
+
+// ===== Список прогноза =====
+function forecastList(days) {
+  if (days.length === 0) {
+    return message("Прогноз пока недоступен.");
+  }
+
+  const low = Math.min(...days.map((d) => d.min));
+  const high = Math.max(...days.map((d) => d.max));
+
+  const list = el("ul", "week");
+
+  days.forEach((day, i) => {
+    list.append(dayRow(day, i, low, high));
+  });
+
+  console.log(`неделя: от ${low}° до ${high}°`);
+
+  return list;
+}
+
+// ===== Экран прогноза на 7 дней =====
+async function showWeek(slug) {
+  const city = CITIES.find((c) => c.slug === slug);
+
+  if (city === undefined) {
+    showNotFound();
+    return;
+  }
+
+  const myHash = location.hash;
+  const top = tabs(`#/city/${slug}`, "week");
+
+  show(city.name, top, message("Загружаем прогноз…", "loading"));
+
+  try {
+    const data = await getForecast(city);
+
+    if (location.hash !== myHash) {
+      return;
+    }
+
+    const days = toDays(data);
+
+    show(city.name, top, forecastList(days));
+  } catch (error) {
+    if (location.hash !== myHash) {
+      return;
+    }
+
+    show(
+      city.name,
+      top,
+      message(`Не удалось загрузить прогноз: ${error.message}`, "error"),
+      retryButton(),
+    );
+  }
+}
+
+// ===== Вкладки «Сейчас» и «7 дней» =====
+function tabs(base, active) {
+  const box = el("nav", "tabs");
+
+  const now = el("a", "tab", "Сейчас");
+  now.href = base;
+
+  const week = el("a", "tab", "7 дней");
+  week.href = `${base}/week`;
+
+  now.classList.toggle("is-active", active === "now");
+  week.classList.toggle("is-active", active === "week");
+
+  box.append(now, week);
+
+  return box;
+}
+
+// ===== Переключение вкладок города =====
+function showCityTab(slug, view) {
+  if (view === "week") {
+    showWeek(slug);
+  } else {
+    showCity(slug);
+  }
+}
+
+ROUTES.city = showCityTab;
+
+function warmestDay(days) {
+  let best = 0;
+
+  days.forEach((d, i) => {
+    if (d.max > days[best].max) {
+      best = i;
+    }
+  });
+
+  const name = dayName(days[best].date, best);
+
+  return `Теплее всего: ${name}, ${Math.round(days[best].max)}°`;
+}
+
+async function showPlaceWeek(lat, lon, name) {
+  // Проверяем координаты
+  if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lon))) {
+    showNotFound();
+    return;
+  }
+
+  const place = {
+    slug: "place",
+    name: decodeURIComponent(name),
+    lat: Number(lat),
+    lon: Number(lon),
+  };
+
+  const base = `#/place/${lat}/${lon}/${encodeURIComponent(place.name)}`;
+  const top = tabs(base, "week");
+
+  const myHash = location.hash;
+
+  show(place.name, top, message("Загружаем прогноз…", "loading"));
+
+  try {
+    const data = await getForecast(place);
+
+    // Проверяем, что пользователь всё ещё на этом адресе
+    if (location.hash !== myHash) {
+      return;
+    }
+
+    const days = toDays(data);
+
+    show(place.name, top, forecastList(days), message(warmestDay(days)), message(umbrella(days)));
+  } catch (error) {
+    if (location.hash !== myHash) {
+      return;
+    }
+
+    show(
+      place.name,
+      top,
+      message(`Не удалось загрузить прогноз: ${error.message}`, "error"),
+      retryButton(),
+    );
+  }
+}
+
+function umbrella(days) {
+  const wet = [];
+  days.forEach((d, i) => {
+    if (d.rain >= 50) {
+      wet.push(dayName(d.date, i));
+    }
+  });
+  if (wet.length === 0) {
+    return "Зонт на этой неделе не нужен";
+  }
+  return `Зонт пригодится: ${wet.join("; ")}`;
+}
+
+function showPlaceTab(lat, lon, name, view) {
+  if (view === "week") {
+    showPlaceWeek(lat, lon, name);
+  } else {
+    showPlace(lat, lon, name);
+  }
+}
+
+ROUTES.place = showPlaceTab;
+
 // ===== Запуск приложения =====
-console.log("Экраны готовы");
-
-// Следим за изменением маршрута
-window.addEventListener("hashchange", router);
-
-// Запускаем роутер только после создания всех маршрутов
 router();
