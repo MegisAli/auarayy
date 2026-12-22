@@ -3,6 +3,7 @@ import { getWeather, searchPlaces, getForecast } from "./api.js";
 import { loadFavorites, saveFavorites, isFavorite } from "./storage.js";
 console.log("main.js подключен");
 
+import { el, show, message, retryButton } from "./ui.js";
 // ===== Настройки =====
 // DEMO = true — запасной режим без интернета: ответы из папки demo
 
@@ -10,73 +11,13 @@ console.log("main.js подключен");
 // slug — короткое имя для адреса: #/city/almaty
 
 // ===== Элементы =====
-const view = document.querySelector("#view");
+
 const nav = document.querySelector("#nav");
 
 // ===== Помощники вывода — готово =====
 // el('p', 'note', 'Текст') — новый элемент с классом и текстом
-function el(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) {
-    node.className = className;
-  }
-  if (text !== undefined) {
-    node.textContent = text;
-  }
-  return node;
-}
-
-function searchForm(value) {
-  const form = el("form", "search");
-  const input = el("input", "search-input");
-
-  input.name = "q";
-  input.placeholder = "Город, например Париж";
-  input.autocomplete = "off";
-  input.value = value;
-
-  const btn = el("button", "btn", "Найти");
-  const hints = el("ul", "hints");
-
-  form.append(input, btn, hints);
-
-  input.addEventListener("input", () => {
-    clearTimeout(hintTimer);
-
-    hintTimer = setTimeout(() => {
-      showHints(input, hints);
-    }, 400);
-  });
-
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    clearTimeout(hintTimer);
-
-    const query = input.value.trim();
-    console.log(`поиск: ${query}`);
-
-    location.hash = `#/search/${encodeURIComponent(query)}`;
-  });
-
-  return form;
-}
 
 // show('Заголовок', узел1, узел2…) — заменить экран целиком
-function show(title, ...nodes) {
-  view.innerHTML = "";
-  view.append(el("h2", "view-title", title), ...nodes);
-}
-
-function message(text, kind) {
-  return el("p", `message ${kind || ""}`, text);
-}
-
-// Кнопка «Повторить» — заново открывает текущий экран
-function retryButton() {
-  const btn = el("button", "btn", "Повторить");
-  btn.addEventListener("click", () => router());
-  return btn;
-}
 
 // Подсветить пункт меню: data-page у ссылки совпадает с экраном
 function setActive(page) {
@@ -259,6 +200,38 @@ function placeLink(p) {
   link.href = `#/place/${p.latitude}/${p.longitude}/${name}`;
   link.append(el("span", "place-meta", p.admin1 ?? "регион не указан"));
   return link;
+}
+
+function searchForm(value) {
+  const form = el("form", "search");
+  const input = el("input", "search-input");
+
+  input.name = "q";
+  input.placeholder = "Город, например Париж";
+  input.autocomplete = "off";
+  input.value = value;
+
+  const btn = el("button", "btn", "Найти");
+  const hints = el("ul", "hints");
+
+  form.append(input, btn, hints);
+
+  input.addEventListener("input", () => {
+    clearTimeout(hintTimer);
+    hintTimer = setTimeout(() => {
+      showHints(input, hints);
+    }, 400);
+  });
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    clearTimeout(hintTimer);
+    const query = input.value.trim();
+    console.log(`поиск: ${query}`);
+    location.hash = `#/search/${encodeURIComponent(query)}`;
+  });
+
+  return form;
 }
 
 // Экран поиска: загрузка → список, «ничего не найдено» или ошибка
