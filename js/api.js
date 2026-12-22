@@ -35,32 +35,6 @@ function buildForecastUrl(city) {
 const cache = new Map(); // адрес → { time, data }
 const TEN_MINUTES = 10 * 60 * 1000;
 
-function searchForm(value) {
-  const form = el("form", "search");
-  const input = el("input", "search-input");
-  input.name = "q";
-  input.placeholder = "Город, например Париж";
-  input.autocomplete = "off";
-  input.value = value;
-  const btn = el("button", "btn", "Найти");
-  const hints = el("ul", "hints");
-  form.append(input, btn, hints);
-  input.addEventListener("input", () => {
-    clearTimeout(hintTimer); // прошлый таймер больше не нужен
-    hintTimer = setTimeout(() => {
-      showHints(input, hints);
-    }, 400); // спросим API, когда пауза в наборе 0,4 с
-  });
-  form.addEventListener("submit", (event) => {
-    event.preventDefault(); // без этого браузер перезагрузит страницу
-    clearTimeout(hintTimer); // ищем сразу — подсказки уже не нужны
-    const query = input.value.trim();
-    console.log(`поиск: ${query}`);
-    location.hash = `#/search/${encodeURIComponent(query)}`;
-  });
-  return form;
-}
-
 async function getJson(url) {
   const saved = cache.get(url);
   if (saved !== undefined && Date.now() - saved.time < TEN_MINUTES) {
