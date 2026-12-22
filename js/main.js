@@ -66,10 +66,40 @@ function showNotFound() {
   show("Страница не найдена", message("Такого адреса нет.", "error"));
 }
 
+function showFavorites() {
+  const favorites = loadFavorites();
+
+  if (favorites.length === 0) {
+    show("Избранное", message("Пока нет избранных городов.", "info"));
+    return;
+  }
+
+  const list = el("ul", "city-list");
+
+  for (const city of favorites) {
+    const link = el("a", "city-link", city.name);
+    link.href = `#/city/${city.slug}`;
+
+    const remove = el("button", "favorite-btn", "★");
+    remove.type = "button";
+    remove.addEventListener("click", () => {
+      saveFavorites(loadFavorites().filter((item) => item.slug !== city.slug));
+      showFavorites();
+    });
+
+    const li = el("li");
+    li.append(link, remove);
+    list.append(li);
+  }
+
+  show("Избранное", list);
+}
+
 // ===== Роутер: адрес → экран =====
 const ROUTES = {
   home: showHome,
   about: showAbout,
+  favorites: showFavorites,
 };
 
 function router() {
@@ -95,7 +125,10 @@ function showCities() {
     li.append(link);
     list.append(li);
   }
-  show("Города", list);
+  const favoritesLink = el("a", "city-link", "⭐ Избранное");
+  favoritesLink.href = "#/favorites";
+
+  show("Города", favoritesLink, list);
 }
 
 ROUTES.cities = showCities;
@@ -103,18 +136,36 @@ ROUTES.cities = showCities;
 // ===== Запрос к Open-Meteo =====
 
 // ===== Карточка погоды из ответа API =====
-function weatherCard(data) {
-  const now = data.current; // погода сейчас
-  const units = data.current_units; // единицы измерения
+function weatherCard(data, city) {
+  const now = data.current;
+  const units = data.current_units;
   const card = el("div", "weather");
   const temp = Math.round(now.temperature_2m);
+
+  const star = el("button", "favorite-btn", isFavorite(city.slug) ? "★" : "☆");
+
+  star.type = "button";
+  star.addEventListener("click", () => {
+    const favorites = loadFavorites();
+
+    if (isFavorite(city.slug)) {
+      saveFavorites(favorites.filter((item) => item.slug !== city.slug));
+      star.textContent = "☆";
+    } else {
+      saveFavorites([...favorites, city]);
+      star.textContent = "★";
+    }
+  });
+
   card.append(
+    star,
     el("p", "temp", `${temp}${units.temperature_2m}`),
     el("p", "sky", describe(now.weather_code)),
     el("p", "meta", `Ветер ${now.wind_speed_10m} ${units.wind_speed_10m}`),
     el("p", "meta", `Влажность ${now.relative_humidity_2m}%`),
     el("p", "time", `Обновлено: ${now.time.replace("T", " ")}`),
   );
+
   return card;
 }
 
@@ -133,7 +184,7 @@ async function showCity(slug) {
     if (location.hash !== myHash) {
       return; // пока ждали ответ, ушли на другой экран
     }
-    show(city.name, top, weatherCard(data));
+    show(city.name, top, weatherCard(data, city));
     console.log(`${city.name}: ${data.current.temperature_2m}°C`);
   } catch (error) {
     const text = `Не удалось загрузить погоду: ${error.message}`;

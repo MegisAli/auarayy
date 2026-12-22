@@ -430,3 +430,11 @@ h2 {
 .copy a {
   color: #ffffff;
 }
+
+.favorite-btn {
+  border: none;
+  background: transparent;
+  font-size: 28px;
+  cursor: pointer;
+  color: #f5b400;
+}
