@@ -4,6 +4,7 @@ import { loadFavorites, saveFavorites, isFavorite } from "./storage.js";
 console.log("main.js подключен");
 
 import { el, show, message, retryButton } from "./ui.js";
+import { toDays, forecastList, warmestDay } from "./days.js";
 // ===== Настройки =====
 // DEMO = true — запасной режим без интернета: ответы из папки demo
 
@@ -367,16 +368,6 @@ async function addTemps(places, links) {
 // ===== Прогноз на 7 дней: параметр daily =====
 
 // ===== Из столбцов — в строки: один объект на день =====
-function toDays(data) {
-  const d = data.daily;
-  return d.time.map((date, i) => ({
-    date: date,
-    code: d.weather_code[i],
-    max: d.temperature_2m_max[i],
-    min: d.temperature_2m_min[i],
-    rain: d.precipitation_probability_max[i],
-  }));
-}
 
 // ===== Название дня: «Сегодня», «пт, 18 дек.» =====
 function dayName(date, i) {
@@ -408,17 +399,6 @@ function dayRow(day, i, low, high) {
     el("span", "day-max", `${Math.round(day.max)}°`),
   );
   return row;
-}
-
-function forecastList(days) {
-  const low = Math.min(...days.map((d) => d.min));
-  const high = Math.max(...days.map((d) => d.max));
-  const list = el("ul", "week");
-  days.forEach((day, i) => {
-    list.append(dayRow(day, i, low, high));
-  });
-  console.log(`неделя: от ${low}° до ${high}°`);
-  return list;
 }
 
 // ===== Вкладки «Сейчас» и «7 дней»: адрес …/week =====
@@ -472,16 +452,6 @@ ROUTES.city = showCityTab;
 // ===== Кэш ответов: один адрес — один запрос за 10 минут =====
 
 // ===== Общая практика: 7 дней для найденного места =====
-function warmestDay(days) {
-  let best = 0;
-  days.forEach((d, i) => {
-    if (d.max > days[best].max) {
-      best = i;
-    }
-  });
-  const name = dayName(days[best].date, best);
-  return `Теплее всего: ${name}, ${Math.round(days[best].max)}°`;
-}
 
 async function showPlaceWeek(lat, lon, name) {
   const place = {
