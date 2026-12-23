@@ -1,24 +1,15 @@
+// main.js — точка входа: роутер и экраны
 import { CITIES, describe } from "./data.js";
 import { getWeather, searchPlaces, getForecast } from "./api.js";
 import { loadFavorites, saveFavorites, isFavorite } from "./storage.js";
-console.log("main.js подключен");
-
 import { el, show, message, retryButton } from "./ui.js";
 import { toDays, forecastList, warmestDay } from "./days.js";
-// ===== Настройки =====
-// DEMO = true — запасной режим без интернета: ответы из папки demo
+import { getPosition, nearest, permissionState, watchPlace } from "./geo.js";
 
-// ===== Данные: города Казахстана — готовы =====
-// slug — короткое имя для адреса: #/city/almaty
-
-// ===== Элементы =====
+console.log("main.js подключен — это модуль");
 
 const nav = document.querySelector("#nav");
-
-// ===== Помощники вывода — готово =====
-// el('p', 'note', 'Текст') — новый элемент с классом и текстом
-
-// show('Заголовок', узел1, узел2…) — заменить экран целиком
+let stopWatch = null;
 
 // Подсветить пункт меню: data-page у ссылки совпадает с экраном
 function setActive(page) {
@@ -46,6 +37,10 @@ function parseHash() {
 }
 
 window.addEventListener("hashchange", () => {
+  if (stopWatch) {
+    stopWatch();
+    stopWatch = null;
+  }
   const route = parseHash();
   console.log(`адрес: ${location.hash}, экран: ${route.page}`);
 });
@@ -66,40 +61,113 @@ function showNotFound() {
   show("Страница не найдена", message("Такого адреса нет.", "error"));
 }
 
-function showFavorites() {
-  const favorites = loadFavorites();
+// ===== Роутер: адрес → экран =====
+function watchControls() {
+  const watchButton = el("button", "btn", "Следить за мной");
+  const stopButton = el("button", "btn", "Остановить отслеживание");
 
-  if (favorites.length === 0) {
-    show("Избранное", message("Пока нет избранных городов.", "info"));
+  watchButton.addEventListener("click", startWatching);
+  stopButton.addEventListener("click", stopWatching);
+
+  return [watchButton, stopButton];
+}
+
+async function showHere() {
+  const state = await permissionState();
+
+  if (state === "denied") {
+    show(
+      "Погода рядом со мной",
+      message("Доступ к местоположению запрещён. Разреши его в настройках браузера.", "error"),
+    );
     return;
   }
 
-  const list = el("ul", "city-list");
+  const button = el("button", "btn", "Определить, где я");
+  const watchButton = el("button", "btn", "Следить за мной");
+  const stopButton = el("button", "btn", "Остановить отслеживание");
+  stopButton.addEventListener("click", stopWatching);
+  watchButton.addEventListener("click", startWatching);
+  button.addEventListener("click", locate);
 
-  for (const city of favorites) {
-    const link = el("a", "city-link", city.name);
-    link.href = `#/city/${city.slug}`;
-
-    const remove = el("button", "favorite-btn", "★");
-    remove.type = "button";
-    remove.addEventListener("click", () => {
-      saveFavorites(loadFavorites().filter((item) => item.slug !== city.slug));
-      showFavorites();
-    });
-
-    const li = el("li");
-    li.append(link, remove);
-    list.append(li);
-  }
-
-  show("Избранное", list);
+  show(
+    "Погода рядом со мной",
+    message("Нажми кнопку, чтобы определить своё местоположение."),
+    button,
+    watchButton,
+    stopButton,
+  );
 }
 
-// ===== Роутер: адрес → экран =====
+async function locate() {
+  const top = message("Определяем местоположение…", "loading");
+
+  show("Погода рядом со мной", top, ...watchControls());
+
+  try {
+    const pos = await getPosition();
+    console.log("Моё местоположение:", pos);
+
+    await showWeatherAt(pos);
+  } catch (error) {
+    show("Погода рядом со мной", message(error.message, "error"));
+  }
+}
+async function showWeatherAt(pos) {
+  const result = nearest(pos, CITIES);
+
+  const place = {
+    slug: "place",
+    name: "Моё местоположение",
+    lat: pos.lat,
+    lon: pos.lon,
+  };
+
+  const top = message(`Ближайший город: ${result.city.name} — ${result.km} км`, "success");
+
+  show("Погода рядом со мной", top, watchControls());
+
+  try {
+    const data = await getWeather(place);
+
+    show("Погода рядом со мной", top, weatherCard(data), ...watchControls());
+  } catch (error) {
+    show(
+      "Погода рядом со мной",
+      message(`Не удалось загрузить погоду: ${error.message}`, "error"),
+      retryButton(),
+    );
+  }
+}
+
+function startWatching() {
+  if (stopWatch) {
+    stopWatch();
+  }
+
+  stopWatch = watchPlace(
+    (pos) => {
+      console.log("Местоположение изменилось:", pos);
+      showWeatherAt(pos);
+    },
+    (error) => {
+      console.error("Ошибка отслеживания:", error.message);
+    },
+  );
+}
+
+function stopWatching() {
+  if (stopWatch) {
+    stopWatch();
+    stopWatch = null;
+    console.log("Отслеживание остановлено");
+  }
+}
+
 const ROUTES = {
   home: showHome,
   about: showAbout,
-  favorites: showFavorites,
+  here: showHere,
 };
 
 function router() {
@@ -125,47 +193,24 @@ function showCities() {
     li.append(link);
     list.append(li);
   }
-  const favoritesLink = el("a", "city-link", "⭐ Избранное");
-  favoritesLink.href = "#/favorites";
-
-  show("Города", favoritesLink, list);
+  show("Города", list);
 }
 
 ROUTES.cities = showCities;
 
-// ===== Запрос к Open-Meteo =====
-
 // ===== Карточка погоды из ответа API =====
-function weatherCard(data, city) {
-  const now = data.current;
-  const units = data.current_units;
+function weatherCard(data) {
+  const now = data.current; // погода сейчас
+  const units = data.current_units; // единицы измерения
   const card = el("div", "weather");
   const temp = Math.round(now.temperature_2m);
-
-  const star = el("button", "favorite-btn", isFavorite(city.slug) ? "★" : "☆");
-
-  star.type = "button";
-  star.addEventListener("click", () => {
-    const favorites = loadFavorites();
-
-    if (isFavorite(city.slug)) {
-      saveFavorites(favorites.filter((item) => item.slug !== city.slug));
-      star.textContent = "☆";
-    } else {
-      saveFavorites([...favorites, city]);
-      star.textContent = "★";
-    }
-  });
-
   card.append(
-    star,
     el("p", "temp", `${temp}${units.temperature_2m}`),
     el("p", "sky", describe(now.weather_code)),
     el("p", "meta", `Ветер ${now.wind_speed_10m} ${units.wind_speed_10m}`),
     el("p", "meta", `Влажность ${now.relative_humidity_2m}%`),
     el("p", "time", `Обновлено: ${now.time.replace("T", " ")}`),
   );
-
   return card;
 }
 
@@ -177,14 +222,14 @@ async function showCity(slug) {
     return;
   }
   const myHash = location.hash; // запомнили, на каком экране начали
-  const top = tabs(`#/city/${city.slug}`, "now");
+  const top = tabs(`#/city/${city.slug}`, "now", city);
   show(city.name, top, message("Загружаем погоду…", "loading"));
   try {
     const data = await getWeather(city);
     if (location.hash !== myHash) {
       return; // пока ждали ответ, ушли на другой экран
     }
-    show(city.name, top, weatherCard(data, city));
+    show(city.name, top, weatherCard(data));
     console.log(`${city.name}: ${data.current.temperature_2m}°C`);
   } catch (error) {
     const text = `Не удалось загрузить погоду: ${error.message}`;
@@ -196,6 +241,11 @@ ROUTES.city = showCity;
 
 // ===== Главная: последний открытый город =====
 window.addEventListener("hashchange", () => {
+  if (stopWatch) {
+    stopWatch();
+    stopWatch = null;
+  }
+
   const route = parseHash();
   const known = CITIES.some((c) => c.slug === route.param);
   if (route.page === "city" && known) {
@@ -243,6 +293,31 @@ async function showCompare() {
 ROUTES.compare = showCompare;
 
 // ===== Поиск: форма → адрес #/search/запрос =====
+function searchForm(value) {
+  const form = el("form", "search");
+  const input = el("input", "search-input");
+  input.name = "q";
+  input.placeholder = "Город, например Париж";
+  input.autocomplete = "off";
+  input.value = value;
+  const btn = el("button", "btn", "Найти");
+  const hints = el("ul", "hints");
+  form.append(input, btn, hints);
+  input.addEventListener("input", () => {
+    clearTimeout(hintTimer); // прошлый таймер больше не нужен
+    hintTimer = setTimeout(() => {
+      showHints(input, hints);
+    }, 400); // спросим API, когда пауза в наборе 0,4 с
+  });
+  form.addEventListener("submit", (event) => {
+    event.preventDefault(); // без этого браузер перезагрузит страницу
+    clearTimeout(hintTimer); // ищем сразу — подсказки уже не нужны
+    const query = input.value.trim();
+    console.log(`поиск: ${query}`);
+    location.hash = `#/search/${encodeURIComponent(query)}`;
+  });
+  return form;
+}
 
 // Ссылка на найденное место: координаты и имя — в адресе
 function placeLink(p) {
@@ -252,38 +327,6 @@ function placeLink(p) {
   link.href = `#/place/${p.latitude}/${p.longitude}/${name}`;
   link.append(el("span", "place-meta", p.admin1 ?? "регион не указан"));
   return link;
-}
-
-function searchForm(value) {
-  const form = el("form", "search");
-  const input = el("input", "search-input");
-
-  input.name = "q";
-  input.placeholder = "Город, например Париж";
-  input.autocomplete = "off";
-  input.value = value;
-
-  const btn = el("button", "btn", "Найти");
-  const hints = el("ul", "hints");
-
-  form.append(input, btn, hints);
-
-  input.addEventListener("input", () => {
-    clearTimeout(hintTimer);
-    hintTimer = setTimeout(() => {
-      showHints(input, hints);
-    }, 400);
-  });
-
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    clearTimeout(hintTimer);
-    const query = input.value.trim();
-    console.log(`поиск: ${query}`);
-    location.hash = `#/search/${encodeURIComponent(query)}`;
-  });
-
-  return form;
 }
 
 // Экран поиска: загрузка → список, «ничего не найдено» или ошибка
@@ -334,8 +377,6 @@ async function showSearch(text) {
 
 ROUTES.search = showSearch;
 
-// ===== Поиск места по названию: Geocoding API =====
-
 // ===== Экран места: #/place/широта/долгота/имя =====
 async function showPlace(lat, lon, name) {
   const place = {
@@ -349,7 +390,7 @@ async function showPlace(lat, lon, name) {
     return;
   }
   const myHash = location.hash;
-  const top = tabs(`#/place/${lat}/${lon}/${name}`, "now");
+  const top = tabs(`#/place/${lat}/${lon}/${name}`, "now", place);
   show(place.name, top, message("Загружаем погоду…", "loading"));
   try {
     const data = await getWeather(place);
@@ -416,44 +457,8 @@ async function addTemps(places, links) {
   console.log(`температуры: ${temps.join(", ")}`);
 }
 
-// ===== Прогноз на 7 дней: параметр daily =====
-
-// ===== Из столбцов — в строки: один объект на день =====
-
-// ===== Название дня: «Сегодня», «пт, 18 дек.» =====
-function dayName(date, i) {
-  if (i === 0) {
-    return "Сегодня";
-  }
-  const d = new Date(`${date}T00:00`); // полночь по местному времени
-  return d.toLocaleDateString("ru-RU", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-  });
-}
-
-// ===== Строка дня: название, погода, min, полоска, max =====
-function dayRow(day, i, low, high) {
-  const row = el("li", "day");
-  const bar = el("span", "bar");
-  const fill = el("span", "bar-fill");
-  const span = high - low || 1; // все дни одинаковые — не делим на 0
-  fill.style.left = `${((day.min - low) / span) * 100}%`;
-  fill.style.width = `${((day.max - day.min) / span) * 100}%`;
-  bar.append(fill);
-  row.append(
-    el("span", "day-name", dayName(day.date, i)),
-    el("span", "day-sky", describe(day.code)),
-    el("span", "day-min", `${Math.round(day.min)}°`),
-    bar,
-    el("span", "day-max", `${Math.round(day.max)}°`),
-  );
-  return row;
-}
-
 // ===== Вкладки «Сейчас» и «7 дней»: адрес …/week =====
-function tabs(base, active) {
+function tabs(base, active, place) {
   const box = el("nav", "tabs");
   const now = el("a", "tab", "Сейчас");
   now.href = base;
@@ -465,6 +470,9 @@ function tabs(base, active) {
     now.classList.add("is-active");
   }
   box.append(now, week);
+  if (place !== undefined) {
+    box.append(favButton(base, place)); // ☆ справа от вкладок
+  }
   return box;
 }
 
@@ -474,7 +482,7 @@ async function showWeek(slug) {
     showNotFound();
     return;
   }
-  const top = tabs(`#/city/${slug}`, "week");
+  const top = tabs(`#/city/${slug}`, "week", city);
   const myHash = location.hash;
   show(city.name, top, message("Загружаем прогноз…", "loading"));
   try {
@@ -500,10 +508,6 @@ function showCityTab(slug, view) {
 
 ROUTES.city = showCityTab;
 
-// ===== Кэш ответов: один адрес — один запрос за 10 минут =====
-
-// ===== Общая практика: 7 дней для найденного места =====
-
 async function showPlaceWeek(lat, lon, name) {
   const place = {
     slug: "place",
@@ -515,7 +519,7 @@ async function showPlaceWeek(lat, lon, name) {
     showNotFound();
     return;
   }
-  const top = tabs(`#/place/${lat}/${lon}/${name}`, "week");
+  const top = tabs(`#/place/${lat}/${lon}/${name}`, "week", place);
   const myHash = location.hash;
   show(place.name, top, message("Загружаем прогноз…", "loading"));
   try {
@@ -541,6 +545,126 @@ function showPlaceTab(lat, lon, name, view) {
 }
 
 ROUTES.place = showPlaceTab;
+
+function favButton(hash, place) {
+  const btn = el("button", "fav-btn");
+  function paint() {
+    const on = isFavorite(hash);
+    btn.textContent = on ? "★ В избранном" : "☆ В избранное";
+    btn.setAttribute("aria-pressed", String(on));
+  }
+  btn.addEventListener("click", () => {
+    let list = loadFavorites();
+    if (isFavorite(hash)) {
+      list = list.filter((f) => f.hash !== hash);
+    } else {
+      list.push({
+        hash: hash,
+        name: place.name,
+        lat: place.lat,
+        lon: place.lon,
+      });
+    }
+    saveFavorites(list);
+    paint();
+  });
+  paint();
+  return btn;
+}
+
+// ===== Экран «Избранное»: #/favorites =====
+function favCity(f) {
+  return { slug: "place", name: f.name, lat: f.lat, lon: f.lon };
+}
+
+async function showFavorites(keepUndo) {
+  if (keepUndo !== true) {
+    lastRemoved = null; // открыли экран заново — отмены нет
+  }
+  const list = loadFavorites();
+  const top = lastRemoved ? [undoBar()] : [];
+  if (list.length === 0) {
+    show("Избранное", ...top, message("Пока пусто. Откройте город или место и нажмите ☆."));
+    return;
+  }
+  const myHash = location.hash;
+  const ul = el("ul", "city-list fav-list");
+  const links = list.map((f, i) => {
+    const link = el("a", "city-link", f.name);
+    link.href = f.hash;
+    const li = el("li", "fav-row");
+    li.append(link, removeButton(i));
+    ul.append(li);
+    return link;
+  });
+  show("Избранное", ...top, ul);
+  // каждый запрос сам по себе: одна ошибка не роняет остальные
+  const requests = list.map((f) => getWeather(favCity(f)));
+  const results = await Promise.allSettled(requests);
+  if (location.hash !== myHash) {
+    return;
+  }
+  results.forEach((r, i) => {
+    let text = "нет данных";
+    if (r.status === "fulfilled") {
+      text = `${Math.round(r.value.current.temperature_2m)}°C`;
+    }
+    links[i].prepend(el("span", "place-temp", text));
+  });
+  const ok = results.filter((r) => r.status === "fulfilled").length;
+  console.log(`избранное: ${ok} из ${list.length} с погодой`);
+}
+
+ROUTES.favorites = showFavorites;
+
+// ===== Нет интернета: полоса над экраном =====
+const OFFLINE_TEXT = "Нет интернета — новые данные не загрузятся";
+
+const offline = el("p", "offline", OFFLINE_TEXT);
+offline.hidden = navigator.onLine;
+
+document.body.prepend(offline);
+
+window.addEventListener("offline", () => {
+  offline.hidden = false;
+  console.log("сеть: нет");
+});
+
+window.addEventListener("online", () => {
+  offline.hidden = true;
+  console.log("сеть: есть");
+  router(); // перерисовать экран, теперь данные загрузятся
+});
+
+// ===== Общая практика: «Убрать» и «Вернуть» на экране избранного =====
+let lastRemoved = null; // { item, index } — что убрали последним
+
+function removeButton(index) {
+  const btn = el("button", "btn btn-small", "Убрать");
+  btn.addEventListener("click", () => {
+    const list = loadFavorites();
+    lastRemoved = { item: list[index], index: index };
+    list.splice(index, 1); // убрали один элемент с этого места
+    saveFavorites(list);
+    showFavorites(true);
+  });
+  return btn;
+}
+
+function undoBar() {
+  const bar = el("p", "message", `Убрали: ${lastRemoved.item.name}. `);
+  const btn = el("button", "btn btn-small", "Вернуть");
+  btn.addEventListener("click", () => {
+    const list = loadFavorites();
+    list.splice(lastRemoved.index, 0, lastRemoved.item); // на старое место
+    console.log(`вернули: ${lastRemoved.item.name}`);
+    lastRemoved = null;
+    saveFavorites(list);
+    showFavorites(true);
+  });
+  bar.append(btn);
+  return bar;
+}
 
 // ===== Запуск =====
 router(); // первый экран — по адресу, с которым открыли страницу

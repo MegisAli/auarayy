@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Ауа райы — погода в городах Казахстана</title>
     <link rel="stylesheet" href="style.css" />
+    <!-- type="module": можно import и export; откладывается сам, как defer -->
     <script type="module" src="js/main.js"></script>
   </head>
   <body>
@@ -21,13 +22,14 @@
         <a href="#/" data-page="home">Сейчас</a>
         <a href="#/cities" data-page="cities">Города</a>
         <a href="#/search" data-page="search">Поиск</a>
+        <a href="#/here" data-page="here">Рядом</a>
+        <a href="#/favorites" data-page="favorites">Избранное</a>
         <a href="#/compare" data-page="compare">Сравнить</a>
-        <a href="#/favorites" data-page="favorites">⭐ Избранное</a>
         <a href="#/about" data-page="about">О проекте</a>
       </nav>
     </header>
 
-    <!-- 2. Экран: его содержимое рисует js/main.js -->
+    <!-- 2. Экран: его содержимое рисует script.js -->
     <main class="view" id="view" aria-live="polite">
       <h2 class="view-title">Ауа райы</h2>
       <p class="message">Загружаем…</p>

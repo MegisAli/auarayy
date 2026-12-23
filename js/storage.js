@@ -1,19 +1,23 @@
-// js/storage.js — избранное в localStorage
-const FAV_KEY = "favorites"; // без export: ключ знает только этот файл
+// storage.js — избранное в localStorage
+
+// ===== Избранное: массив в localStorage =====
+const FAV_KEY = 'favorites';
+
 export function loadFavorites() {
   try {
     const list = JSON.parse(localStorage.getItem(FAV_KEY));
-    return Array.isArray(list) ? list : [];
+    return Array.isArray(list) ? list : []; // null — еще ничего нет
   } catch (error) {
-    return [];
+    return []; // в хранилище испорченная строка
   }
 }
+
 export function saveFavorites(list) {
   localStorage.setItem(FAV_KEY, JSON.stringify(list));
   console.log(`в избранном: ${list.length}`);
 }
+
+// ===== Кнопка ☆: добавить или убрать из избранного =====
 export function isFavorite(hash) {
-  const favorites = loadFavorites();
-  return favorites.some((item) => item.slug === hash);
+  return loadFavorites().some((f) => f.hash === hash);
 }
-// js/main.js:

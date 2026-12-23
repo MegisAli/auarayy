@@ -1,6 +1,8 @@
-import { el } from "./ui.js";
-import { describe } from "./data.js";
+// days.js — прогноз по дням: из столбцов в строки и в список
+import { el } from './ui.js';
+import { describe } from './data.js';
 
+// ===== Из столбцов — в строки: один объект на день =====
 export function toDays(data) {
   const d = data.daily;
   return d.time.map((date, i) => ({
@@ -12,32 +14,34 @@ export function toDays(data) {
   }));
 }
 
+// ===== Название дня: «Сегодня», «пт, 18 дек.» =====
 function dayName(date, i) {
   if (i === 0) {
-    return "Сегодня";
+    return 'Сегодня';
   }
   const d = new Date(`${date}T00:00`); // полночь по местному времени
-  return d.toLocaleDateString("ru-RU", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
+  return d.toLocaleDateString('ru-RU', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
   });
 }
 
+// ===== Строка дня: название, погода, min, полоска, max =====
 function dayRow(day, i, low, high) {
-  const row = el("li", "day");
-  const bar = el("span", "bar");
-  const fill = el("span", "bar-fill");
+  const row = el('li', 'day');
+  const bar = el('span', 'bar');
+  const fill = el('span', 'bar-fill');
   const span = high - low || 1; // все дни одинаковые — не делим на 0
   fill.style.left = `${((day.min - low) / span) * 100}%`;
   fill.style.width = `${((day.max - day.min) / span) * 100}%`;
   bar.append(fill);
   row.append(
-    el("span", "day-name", dayName(day.date, i)),
-    el("span", "day-sky", describe(day.code)),
-    el("span", "day-min", `${Math.round(day.min)}°`),
+    el('span', 'day-name', dayName(day.date, i)),
+    el('span', 'day-sky', describe(day.code)),
+    el('span', 'day-min', `${Math.round(day.min)}°`),
     bar,
-    el("span", "day-max", `${Math.round(day.max)}°`),
+    el('span', 'day-max', `${Math.round(day.max)}°`),
   );
   return row;
 }
@@ -45,7 +49,7 @@ function dayRow(day, i, low, high) {
 export function forecastList(days) {
   const low = Math.min(...days.map((d) => d.min));
   const high = Math.max(...days.map((d) => d.max));
-  const list = el("ul", "week");
+  const list = el('ul', 'week');
   days.forEach((day, i) => {
     list.append(dayRow(day, i, low, high));
   });
@@ -53,6 +57,7 @@ export function forecastList(days) {
   return list;
 }
 
+// ===== Общая практика: 7 дней для найденного места =====
 export function warmestDay(days) {
   let best = 0;
   days.forEach((d, i) => {

@@ -17,7 +17,8 @@
   --color-error: #b42318;
   --color-error-soft: #fdecea;
   --radius: 16px;
-  --shadow: 0 1px 2px rgba(18, 48, 73, 0.06), 0 8px 20px rgba(18, 48, 73, 0.08);
+  --shadow: 0 1px 2px rgba(18, 48, 73, 0.06),
+    0 8px 20px rgba(18, 48, 73, 0.08);
 }
 
 /* ===== Основа ===== */
@@ -44,8 +45,9 @@ h2 {
   padding: 24px 24px 0;
   color: #ffffff;
   background-color: var(--color-dark);
-  background-image:
-    linear-gradient(90deg, rgba(18, 48, 73, 0.95), rgba(18, 48, 73, 0.55)), url("images/hero.jpg");
+  background-image: linear-gradient(90deg, rgba(18, 48, 73, 0.95),
+      rgba(18, 48, 73, 0.55)),
+    url("images/hero.jpg");
   background-size: cover;
   background-position: center;
 }
@@ -340,30 +342,13 @@ h2 {
   background: linear-gradient(90deg, #4aa3df, var(--color-sun));
 }
 
-@media (max-width: 600px) {
-  .weather {
-    width: 100%;
-    padding: 16px;
-  }
-
-  .nav {
-    gap: 6px;
-    margin-top: 12px;
-    padding: 0 12px;
-  }
-
+@media (max-width: 560px) {
   .day {
     grid-template-columns: 90px 36px 1fr 36px;
   }
 
   .day-sky {
     display: none;
-  }
-}
-
-@media (min-width: 900px) {
-  .fav-list {
-    grid-template-columns: repeat(2, 1fr);
   }
 }
 
@@ -414,6 +399,66 @@ h2 {
   text-align: center;
 }
 
+/* ===== Телефон: экран уже 600px (урок 55, шаг 6) ===== */
+@media (max-width: 600px) {
+  .header {
+    padding: 16px 16px 0;
+  }
+
+  .tagline {
+    display: none;
+  }
+
+  .nav {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    margin-top: 12px;
+  }
+
+  .nav a {
+    flex-shrink: 0;
+    padding: 10px 12px;
+  }
+
+  .view {
+    padding: 16px;
+  }
+
+  .temp {
+    font-size: 2.6rem;
+  }
+
+  .compare td {
+    padding: 8px 10px;
+  }
+
+  .fav-btn {
+    margin-left: 0;
+  }
+
+  .tabs {
+    flex-wrap: wrap;
+  }
+}
+
+/* Рядом со мной (урок 57) */
+.here-note {
+  margin: 0 0 12px;
+  color: var(--color-muted);
+  font-size: 0.9rem;
+}
+
+.near {
+  max-width: 520px;
+  margin-top: 16px;
+}
+
+.near + .btn,
+.near ~ .btn {
+  margin-top: 12px;
+  margin-right: 8px;
+}
+
 /* ===== 3. Подвал ===== */
 .footer {
   padding: 20px 24px;
@@ -429,12 +474,4 @@ h2 {
 
 .copy a {
   color: #ffffff;
-}
-
-.favorite-btn {
-  border: none;
-  background: transparent;
-  font-size: 28px;
-  cursor: pointer;
-  color: #f5b400;
 }
