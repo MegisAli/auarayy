@@ -21,3 +21,20 @@ export function saveFavorites(list) {
 export function isFavorite(hash) {
   return loadFavorites().some((f) => f.hash === hash);
 }
+
+// ===== Последнее место: на случай, если геолокация не сработает =====
+const LAST_KEY = 'last-place';
+
+export function saveLastPlace(pos) {
+  const item = { lat: pos.lat, lon: pos.lon, time: Date.now() };
+  localStorage.setItem(LAST_KEY, JSON.stringify(item));
+}
+
+export function loadLastPlace() {
+  try {
+    const item = JSON.parse(localStorage.getItem(LAST_KEY));
+    return item && typeof item.lat === 'number' ? item : null;
+  } catch (error) {
+    return null; // в хранилище мусор
+  }
+}

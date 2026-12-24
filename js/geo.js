@@ -1,102 +1,74 @@
-// js/geo.js — где пользователь: координаты, расстояние, разрешение
+// geo.js — где пользователь: координаты, расстояние, разрешение
+
+// Понятный текст для кода ошибки геолокации
 const GEO_TEXT = {
-  1: "Доступ к местоположению запрещён. Разреши его в настройках браузера.",
-  2: "Не удалось определить местоположение. Попробуй ещё раз.",
-  3: "Время ожидания геолокации истекло. Попробуй ещё раз.",
+  1: 'вы не разрешили доступ к местоположению',
+  2: 'не удалось определить место — проверьте GPS или Wi-Fi',
+  3: 'место определялось слишком долго — попробуйте еще раз',
 };
 
+// Колбэки getCurrentPosition → промис: можно писать await
 export function getPosition() {
-  if (!("geolocation" in navigator)) {
-    return Promise.reject(new Error("Браузер не умеет определять местоположение."));
-  }
   return new Promise((resolve, reject) => {
+    if (!('geolocation' in navigator)) {
+      reject(new Error('браузер не умеет определять место'));
+      return;
+    }
     navigator.geolocation.getCurrentPosition(
       (pos) => resolve(toPlace(pos)),
       (error) => reject(new Error(GEO_TEXT[error.code] || error.message)),
-      {
-        enableHighAccuracy: true,
-        timeout: 20000,
-        maximumAge: 0,
-      },
+      { timeout: 10000, maximumAge: 10 * 60 * 1000 },
     );
   });
 }
 
-// Координаты до сотых (~1 км): для погоды хватит
+// Координаты до сотых (~1 км): для погоды хватит, лишнего не отдаем
 function toPlace(pos) {
   return {
     lat: Number(pos.coords.latitude.toFixed(2)),
     lon: Number(pos.coords.longitude.toFixed(2)),
-    accuracy: Math.round(pos.coords.accuracy),
+    accuracy: Math.round(pos.coords.accuracy), // ± метров
   };
 }
 
-// Расстояние между двумя точками в километрах
+// Расстояние по поверхности Земли — формула гаверсинусов, км
 export function distanceKm(a, b) {
-  const R = 6371;
+  const R = 6371; // радиус Земли, км
   const rad = (deg) => (deg * Math.PI) / 180;
-
+  const sq = (x) => x * x;
   const dLat = rad(b.lat - a.lat);
   const dLon = rad(b.lon - a.lon);
-
-  const lat1 = rad(a.lat);
-  const lat2 = rad(b.lat);
-
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
-
+  const h = sq(Math.sin(dLat / 2)) +
+    Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * sq(Math.sin(dLon / 2));
   return 2 * R * Math.asin(Math.sqrt(h));
 }
-// Найти ближайший город
+
+// Ближайший город из списка: { city, km }
 export function nearest(pos, list) {
-  let best = null;
-
-  for (const city of list) {
-    const km = distanceKm(pos, city);
-
-    if (best === null || km < best.km) {
-      best = { city, km };
+  let best = list[0];
+  for (const c of list) {
+    if (distanceKm(pos, c) < distanceKm(pos, best)) {
+      best = c;
     }
   }
-
-  return {
-    city: best.city,
-    km: Math.round(best.km),
-  };
+  return { city: best, km: Math.round(distanceKm(pos, best)) };
 }
 
-// Проверить разрешение на геолокацию
+// Что браузер уже знает о разрешении: 'granted', 'prompt' или 'denied'
 export async function permissionState() {
-  if (!navigator.permissions?.query) {
-    return "prompt";
+  if (!navigator.permissions) {
+    return 'prompt'; // старый браузер — просто спросим
   }
-
-  try {
-    const result = await navigator.permissions.query({
-      name: "geolocation",
-    });
-
-    return result.state;
-  } catch {
-    return "prompt";
-  }
+  const query = { name: 'geolocation' };
+  const status = await navigator.permissions.query(query);
+  return status.state;
 }
 
-// Следить за изменением местоположения
+// Следить за перемещением; возвращает функцию «перестать следить»
 export function watchPlace(onPlace, onError) {
-  if (!("geolocation" in navigator)) {
-    onError(new Error("Браузер не умеет определять местоположение."));
-    return () => {};
-  }
-
   const id = navigator.geolocation.watchPosition(
     (pos) => onPlace(toPlace(pos)),
     (error) => onError(new Error(GEO_TEXT[error.code] || error.message)),
-    {
-      enableHighAccuracy: true,
-      timeout: 20000,
-      maximumAge: 0,
-    },
   );
-
   return () => navigator.geolocation.clearWatch(id);
 }
